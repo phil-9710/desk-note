@@ -1,0 +1,21 @@
+# Copy to mailbox/.dev.vars for `wrangler dev`. Never commit .dev.vars.
+# These are placeholders, not keys. Generate your own, for example:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+#
+# Each BOT_KEY_<SLUG> maps to source_bot "<slug>" in lowercase.
+# BOT_KEY_YELLO -> yello. Add BOT_KEY_NEWBOT later with no code change.
+# Delete or rotate one secret to revoke that bot only.
+# "manual" is reserved for the widget and cannot be a bot slug.
+
+WIDGET_KEY=replace-with-a-long-random-widget-key
+BOT_KEY_YELLO=replace-with-a-long-random-yello-key
+BOT_KEY_NED=replace-with-a-long-random-ned-key
+BOT_KEY_FIN=replace-with-a-long-random-fin-key
+BOT_KEY_ONNI=replace-with-a-long-random-onni-key
+BOT_KEY_UZ=replace-with-a-long-random-uz-key
+BOT_KEY_SIP=replace-with-a-long-random-sip-key
+BOT_KEY_LINQ=replace-with-a-long-random-linq-key
+BOT_KEY_BOB=replace-with-a-long-random-bob-key
+
+# Leave this unset for normal local use and for any real deploy.
+# DESKLIST_ALLOW_TEST_CLOCK=1
