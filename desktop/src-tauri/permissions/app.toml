@@ -1,0 +1,21 @@
+[[permission]]
+identifier = "allow-app"
+description = "Commands the DeskList sidebar may call."
+commands.allow = [
+  "bootstrap",
+  "save_settings",
+  "save_widget_key",
+  "clear_widget_key",
+  "refresh",
+  "set_edge",
+  "set_width",
+  "set_collapsed",
+  "set_monitor",
+  "set_force_overlay",
+  "set_toasts_paused",
+  "add_item",
+  "update_item",
+  "snooze_item",
+  "complete_item",
+  "cancel_item",
+]

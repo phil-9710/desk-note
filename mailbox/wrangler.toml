@@ -1,0 +1,19 @@
+# DeskList mailbox. This file does not create Cloudflare resources.
+# `database_id` below is a local placeholder. `wrangler dev` uses local D1
+# and never contacts the Cloudflare API. Replace the id only when the owner
+# has created a real database and said to deploy. See the root README.
+name = "desklist"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "desklist"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "migrations"
+
+[vars]
+RATE_LIMIT_PER_MINUTE = "60"
+TOMORROW_HOUR_MYT = "9"
+# Do not set DESKLIST_ALLOW_TEST_CLOCK here. It is a test-only switch.

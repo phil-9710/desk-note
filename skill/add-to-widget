@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# DeskList mailbox client for Bro's bots.
+# Requires curl, bash, and python3. Never prints DESKLIST_BOT_KEY.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY="${ROOT}/desklist_json.py"
+
+die() {
+  printf 'add-to-widget: %s\n' "$1" >&2
+  exit 2
+}
+
+fail() {
+  printf 'add-to-widget: %s\n' "$1" >&2
+  exit 1
+}
+
+require_env() {
+  [[ -n "${DESKLIST_API_URL:-}" ]] || die "DESKLIST_API_URL is not set"
+  [[ -n "${DESKLIST_BOT_KEY:-}" ]] || die "DESKLIST_BOT_KEY is not set"
+  [[ -n "${DESKLIST_BOT_NAME:-}" ]] || die "DESKLIST_BOT_NAME is not set"
+  DESKLIST_API_URL="${DESKLIST_API_URL%/}"
+}
+
+redact() {
+  python3 -c 'import os,sys; key=os.environ.get("DESKLIST_BOT_KEY",""); data=sys.stdin.read(); sys.stdout.write(data.replace(key,"[redacted]") if key else data)'
+}
+
+request() {
+  local method="$1" path="$2" data="${3-}" idemp="${4-}"
+  local body_file err_file
+  body_file="$(mktemp)"
+  err_file="$(mktemp)"
+  local args=(
+    -sS
+    -X "$method"
+    -H "Accept: application/json"
+    -H "Authorization: Bearer ${DESKLIST_BOT_KEY}"
+    -o "$body_file"
+    -w "%{http_code}"
+  )
+  if [[ -n "$idemp" ]]; then
+    args+=(-H "Idempotency-Key: ${idemp}")
+  fi
+  if [[ -n "$data" ]]; then
+    args+=(-H "Content-Type: application/json" --data-binary "$data")
+  fi
+  local code
+  set +e
+  code="$(curl "${args[@]}" "${DESKLIST_API_URL}${path}" 2>"$err_file")"
+  local curl_status=$?
+  set -e
+  if [[ -s "$err_file" ]]; then
+    redact <"$err_file" >&2
+  fi
+  rm -f "$err_file"
+  if [[ $curl_status -ne 0 ]]; then
+    rm -f "$body_file"
+    fail "request failed"
+  fi
+  HTTP_CODE="$code"
+  RESPONSE_BODY="$(cat "$body_file")"
+  rm -f "$body_file"
+  if [[ "$HTTP_CODE" -ge 400 ]]; then
+    printf '%s\n' "$RESPONSE_BODY" | redact >&2
+    fail "mailbox returned HTTP ${HTTP_CODE}"
+  fi
+}
+
+cmd_add() {
+  local title="" asked="" due="" remind="" priority="" notes="" idemp="" dry=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --title) title="${2-}"; shift 2 ;;
+      --asked) asked="${2-}"; shift 2 ;;
+      --due) due="${2-}"; shift 2 ;;
+      --remind) remind="${2-}"; shift 2 ;;
+      --priority) priority="${2-}"; shift 2 ;;
+      --notes) notes="${2-}"; shift 2 ;;
+      --idemp) idemp="${2-}"; shift 2 ;;
+      --dry-run) dry=1; shift ;;
+      *) die "unknown option: $1" ;;
+    esac
+  done
+  [[ -n "${title// }" ]] || die "--title is required"
+  [[ -n "${asked// }" ]] || die "--asked is required; refusing to call the API"
+  local body
+  body="$(
+    DESKLIST_BOT_KEY= \
+      DESKLIST_TITLE="$title" \
+      DESKLIST_ASKED="$asked" \
+      DESKLIST_DUE="$due" \
+      DESKLIST_REMIND="$remind" \
+      DESKLIST_PRIORITY="$priority" \
+      DESKLIST_NOTES="$notes" \
+      DESKLIST_IDEMP="$idemp" \
+      DESKLIST_BOT_NAME="${DESKLIST_BOT_NAME:-}" \
+      python3 "$PY" add
+  )" || exit $?
+  if [[ "$dry" -eq 1 ]]; then
+    printf '%s\n' "$body"
+    return 0
+  fi
+  require_env
+  local key
+  key="$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("idempotency_key",""))')"
+  request POST /items "$body" "$key"
+  printf '%s' "$RESPONSE_BODY" | python3 "$PY" format-create
+}
+
+cmd_batch() {
+  local file="" dry=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dry-run) dry=1; shift ;;
+      *) file="$1"; shift ;;
+    esac
+  done
+  [[ -n "$file" && -f "$file" ]] || die "batch file not found"
+  local body
+  body="$(
+    DESKLIST_BOT_KEY= \
+      DESKLIST_BOT_NAME="${DESKLIST_BOT_NAME:-}" \
+      python3 "$PY" batch "$file"
+  )" || exit $?
+  if [[ "$dry" -eq 1 ]]; then
+    printf '%s\n' "$body"
+    return 0
+  fi
+  require_env
+  request POST /items "$body"
+  printf '%s' "$RESPONSE_BODY" | python3 "$PY" format-batch
+}
+
+cmd_list() {
+  local status="open"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --status) status="${2-}"; shift 2 ;;
+      *) die "unknown option: $1" ;;
+    esac
+  done
+  require_env
+  request GET "/items?status=${status}"
+  printf '%s\n' "$RESPONSE_BODY" | redact
+}
+
+cmd_done() {
+  local id="${1-}"
+  [[ -n "$id" ]] || die "usage: add-to-widget done <id>"
+  require_env
+  request PATCH "/items/${id}" '{"status":"done"}'
+  printf '%s\n' "$RESPONSE_BODY" | redact
+}
+
+cmd_snooze() {
+  local id="${1-}" preset="${2-}"
+  [[ -n "$id" && -n "$preset" ]] || die "usage: add-to-widget snooze <id> 15m|1h|tomorrow"
+  case "$preset" in
+    15m|1h|tomorrow) ;;
+    *) die "snooze must be 15m, 1h, or tomorrow" ;;
+  esac
+  require_env
+  request POST "/items/${id}/snooze" "{\"for\":\"${preset}\"}"
+  printf '%s\n' "$RESPONSE_BODY" | redact
+}
+
+cmd_show() {
+  local id="${1-}"
+  [[ -n "$id" ]] || die "usage: add-to-widget show <id>"
+  require_env
+  request GET "/items/${id}"
+  printf '%s\n' "$RESPONSE_BODY" | redact
+}
+
+usage() {
+  cat <<'EOF'
+usage:
+  add-to-widget add --title "..." --asked "..." [--due ...] [--remind ...] [--priority high|normal|low] [--notes ...] [--idemp ...] [--dry-run]
+  add-to-widget add-batch <file.json> [--dry-run]
+  add-to-widget list [--status open|done|cancelled|all]
+  add-to-widget done <id>
+  add-to-widget snooze <id> 15m|1h|tomorrow
+  add-to-widget show <id>
+
+Environment: DESKLIST_API_URL, DESKLIST_BOT_KEY, DESKLIST_BOT_NAME.
+tomorrow means 09:00 Asia/Kuala_Lumpur the next calendar day.
+EOF
+}
+
+main() {
+  local cmd="${1-}"
+  if [[ -z "$cmd" || "$cmd" == "-h" || "$cmd" == "--help" ]]; then
+    usage
+    exit 0
+  fi
+  shift
+  case "$cmd" in
+    add) cmd_add "$@" ;;
+    add-batch) cmd_batch "$@" ;;
+    list) cmd_list "$@" ;;
+    done) cmd_done "$@" ;;
+    snooze) cmd_snooze "$@" ;;
+    show) cmd_show "$@" ;;
+    *) die "unknown command: $cmd" ;;
+  esac
+}
+
+main "$@"

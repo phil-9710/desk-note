@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "title": "Pay the water bill",
+      "asked_in_chat": "compile my list into the widget",
+      "due_at": "2026-12-04 18:00",
+      "priority": "high",
+      "notes": "Maybank"
+    },
+    {
+      "title": "Reply to the tenant",
+      "asked_in_chat": "compile my list into the widget",
+      "priority": "normal"
+    },
+    {
+      "title": "Ship the sidebar build",
+      "asked_in_chat": "compile my list into the widget",
+      "remind_at": "2026-12-04 09:00",
+      "priority": "normal"
+    }
+  ]
+}
